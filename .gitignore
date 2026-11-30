@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+.wrangler/
+.antigravityrules
+*-08-L03-00001649.*
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
