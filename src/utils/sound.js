@@ -12,6 +12,7 @@ class SoundManager {
     this.cachedVoice = null;
     this.currentAudio = null;
     this.audioExistsCache = new Map();
+    this.dynamicGreetingCache = new Map();
     this.speechSequenceId = 0;
   }
 
@@ -276,9 +277,48 @@ class SoundManager {
     });
   }
 
+  async tryPlayDynamicGreeting(playerName, seqId) {
+    const nomeLimpo = String(playerName || '').trim();
+    if (!nomeLimpo || this.speechSequenceId !== seqId) return false;
+
+    try {
+      let audioUrl = this.dynamicGreetingCache.get(nomeLimpo.toLowerCase());
+      if (!audioUrl) {
+        const res = await fetch(`/api/tts?name=${encodeURIComponent(nomeLimpo)}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('audio')) {
+          return false;
+        }
+        const blob = await res.blob();
+        audioUrl = URL.createObjectURL(blob);
+        this.dynamicGreetingCache.set(nomeLimpo.toLowerCase(), audioUrl);
+      }
+
+      if (this.speechSequenceId !== seqId) return false;
+
+      return new Promise((resolve) => {
+        try {
+          const audio = new Audio(audioUrl);
+          audio.volume = 0.95;
+          this.currentAudio = audio;
+          audio.onended = () => {
+            if (this.currentAudio === audio) this.currentAudio = null;
+            resolve(true);
+          };
+          audio.onerror = () => resolve(false);
+          audio.play().catch(() => resolve(false));
+        } catch {
+          resolve(false);
+        }
+      });
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Narração interativa do apresentador:
-   * - Na abertura, lê o nome do participante antes do bordão inicial
+   * - Na abertura, lê o nome do participante via ElevenLabs (/api/tts) antes do bordão inicial
    * - Escolhe aleatoriamente entre várias faixas MP3 do mesmo evento (incluindo comentários e curiosidades!)
    * - Ao iniciar uma pergunta, toca a intro/curiosidade e em seguida lê a pergunta (/audios/questions/<id>.mp3)
    */
@@ -295,8 +335,7 @@ class SoundManager {
     const seqId = this.speechSequenceId;
 
     if (evento === 'abertura' && playerName && String(playerName).trim()) {
-      const nomeLimpo = String(playerName).trim();
-      await this.speakWebSpeechAsync(`Seja bem-vindo, ${nomeLimpo}!`, 'pt-BR', 'normal', seqId);
+      await this.tryPlayDynamicGreeting(playerName, seqId);
       if (this.speechSequenceId !== seqId) return;
     }
 
